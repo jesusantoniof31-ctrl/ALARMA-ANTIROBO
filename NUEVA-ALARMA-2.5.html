@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Alarma Inteligente - Versión HTML Completa</title>
+  <meta name="description" content="Versión avanzada en un solo archivo HTML: sistema simulado de alarma eléctrica con armado/desarmado, historial persistente, simulación automática, accesibilidad y manejo de errores." />
+  <style>
+    :root{
+      --bg:#030712; --card:#0f172a; --muted:#94a3b8; --text:#f8fafc;
+      --accent:#38bdf8; --danger:#ef4444; --warn:#f59e0b; --ok:#10b981;
+      --shadow: 0 12px 30px rgba(0,0,0,0.6);
+      --radius:14px;
+      font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+
+    *{box-sizing:border-box}
+    body{
+      margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
+      background:linear-gradient(180deg,#01030a 0%, #041028 100%); color:var(--text); padding:18px;
+    }
+
+    .container{
+      width:100%; max-width:980px; background:var(--card); border-radius:var(--radius);
+      padding:22px; box-shadow:var(--shadow); border:1px solid rgba(255,255,255,0.04);
+      display:grid; grid-template-columns: 360px 1fr; gap:18px;
+    }
+
+    header{
+      grid-column:1/-1; display:flex; align-items:center; gap:14px;
+    }
+    h1{font-size:20px;margin:0;font-weight:800;letter-spacing:-0.2px}
+    p.lead{margin:0;color:var(--muted); font-size:13px}
+
+    /* Left panel (controls + siren preview) */
+    .panel{
+      background: linear-gradient(180deg, rgba(255,255,255,0.02), transparent);
+      border-radius:12px; padding:14px; border:1px solid rgba(255,255,255,0.03);
+    }
+    .controls{display:flex; flex-direction:column; gap:12px}
+    .btn-row{display:flex; gap:10px}
+    button.btn{
+      flex:1; padding:12px 10px; border-radius:10px; font-weight:700; border:none; cursor:pointer;
+      background:rgba(255,255,255,0.03); color:var(--text);
+    }
+    button.primary{background:linear-gradient(90deg,var(--accent),#60a5fa); color:#021322}
+    button.danger{background:var(--danger)}
+    button.warn{background:var(--warn); color:#2b1d00}
+    button.ghost{background:transparent; border:1px solid rgba(255,255,255,0.04)}
+    .small{font-size:12px; color:var(--muted)}
+
+    .status-box{
+      margin-top:8px; padding:12px; border-radius:10px; font-weight:700;
+      background:rgba(255,255,255,0.02); border:1px solid rgba(255,255,255,0.03);
+    }
+    .status-line{display:flex; align-items:center; justify-content:space-between; gap:8px}
+    .indicator{display:inline-flex; align-items:center; gap:8px}
+    .dot{width:12px;height:12px;border-radius:50%}
+    .dot.off{background:#475569}
+    .dot.arm{background:var(--accent)}
+    .dot.cable{background:var(--danger)}
+    .dot.conn{background:var(--warn)}
+
+    .siren{
+      margin-top:14px; height:140px; border-radius:10px; display:flex; align-items:center; justify-content:center;
+      position:relative; overflow:hidden; border:1px solid rgba(255,255,255,0.03);
+      background:linear-gradient(180deg, rgba(255,255,255,0.01), rgba(255,255,255,0.005));
+    }
+    .siren .circle{width:90px;height:90px;border-radius:50%;display:grid;place-items:center;font-size:36px;background:rgba(255,255,255,0.06)}
+    .siren.cable .circle{box-shadow:0 0 18px rgba(239,68,68,0.5); animation:blink-c 0.6s steps(2) infinite}
+    .siren.conn .circle{box-shadow:0 0 18px rgba(245,158,11,0.5); animation:blink-co 1s steps(2) infinite}
+    .siren.both .circle{animation:bothpulse 0.8s linear infinite}
+    @keyframes blink-c {50%{transform:scale(1.06)}}
+    @keyframes blink-co {50%{transform:scale(1.04)}}
+    @keyframes bothpulse{0%{transform:scale(1)}50%{transform:scale(1.12)}100%{transform:scale(1)}}
+
+    /* Right panel (history + settings) */
+    .right{
+      display:flex; flex-direction:column; gap:12px;
+    }
+    .card{
+      background:linear-gradient(180deg, rgba(255,255,255,0.01), transparent);
+      border-radius:12px; padding:12px; border:1px solid rgba(255,255,255,0.03);
+    }
+
+    .history-list{max-height:320px; overflow:auto; padding:6px; display:flex; flex-direction:column; gap:6px}
+    .entry{padding:8px;border-radius:8px;background:rgba(255,255,255,0.015); display:flex; justify-content:space-between; gap:10px; font-size:13px}
+    .meta{color:var(--muted); font-size:12px}
+
+    .settings{display:flex; gap:8px; flex-wrap:wrap; align-items:center}
+    label.switch{display:inline-flex; align-items:center; gap:8px}
+    input[type="range"]{width:160px}
+    .kbd{background:rgba(255,255,255,0.03); padding:6px 8px; border-radius:6px; font-weight:700; font-size:12px}
+
+    footer.small{color:var(--muted); font-size:12px; margin-top:8px}
+
+    /* responsive */
+    @media (max-width:880px){
+      .container{grid-template-columns:1fr; padding:16px}
+    }
+
+    /* visually-hidden for accessibility */
+    .visually-hidden{position:absolute!important;height:1px;width:1px;overflow:hidden;clip:rect(1px,1px,1px,1px);white-space:nowrap}
+  </style>
+</head>
+<body>
+  <main class="container" role="main">
+    <header>
+      <div>
+        <h1>Alarma Inteligente — Versión HTML (listo para demo)</h1>
+        <p class="lead">Interfaz completa en un solo archivo HTML. Simulación avanzada, historial persistente y accesibilidad.</p>
+      </div>
+      <div style="margin-left:auto;text-align:right">
+        <div class="small">Atajos: <span class="kbd">A</span> armar/desarmar · <span class="kbd">C</span> simular cables · <span class="kbd">L</span> simular conexión</div>
+        <div class="small">Estado guardado en <strong>localStorage</strong></div>
+      </div>
+    </header>
+
+    <!-- LEFT: CONTROLES -->
+    <section class="panel" aria-labelledby="controls-title">
+      <h2 id="controls-title" class="visually-hidden">Controles de alarma</h2>
+
+      <div class="controls">
+        <div class="btn-row" role="group" aria-label="Controles principales">
+          <button id="armBtn" class="btn primary" aria-pressed="false">Armar Sistema</button>
+          <button id="disarmBtn" class="btn ghost" aria-pressed="false">Forzar Desarme</button>
+        </div>
+
+        <div class="btn-row" role="group" aria-label="Simulaciones">
+          <button id="simCable" class="btn danger">Simular Robo de Cables</button>
+          <button id="simConn" class="btn warn">Simular Conexión Ilegal</button>
+        </div>
+
+        <div class="status-box" aria-live="polite" id="statusBox" role="status">
+          <div class="status-line">
+            <div class="indicator">
+              <span id="systemDot" class="dot off" aria-hidden="true"></span>
+              <span id="statusText">Estado: inactivo. Sistema desarmado.</span>
+            </div>
+            <div class="small" id="lastEventText">—</div>
+          </div>
+          <div class="small" id="explainText" style="margin-top:8px;color:var(--muted)">
+            El sistema está en modo demo. Puedes armarlo para que las simulaciones activen alarmas visuales y sonoras.
+          </div>
+        </div>
+
+        <div class="siren" id="sirenVis" aria-hidden="true">
+          <div class="circle" id="sirenCircle">🔔</div>
+        </div>
+
+        <div style="display:flex;gap:8px;align-items:center;justify-content:space-between">
+          <div class="small">Volumen</div>
+          <input id="volRange" type="range" min="0" max="1" step="0.05" value="1" aria-label="Volumen alarma">
+        </div>
+
+        <div style="display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:6px">
+          <label class="switch small" for="autoSim">
+            <input type="checkbox" id="autoSim" /> Simulación automática
+          </label>
+          <button id="clearHistory" class="btn ghost">Limpiar historial</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT: HISTORIAL + AJUSTES -->
+    <section class="right" aria-labelledby="panel-title">
+      <h2 id="panel-title" class="visually-hidden">Historial y ajustes</h2>
+
+      <div class="card" aria-labelledby="historyTitle">
+        <h3 id="historyTitle" style="margin:0 0 8px 0;font-size:14px">Historial de eventos</h3>
+        <div id="history" class="history-list" role="log" aria-live="polite" aria-atomic="false">
+          <!-- Entradas -->
+        </div>
+        <footer class="small">Los eventos se guardan localmente en tu navegador.</footer>
+      </div>
+
+      <div class="card" aria-labelledby="settingsTitle">
+        <h3 id="settingsTitle" style="margin:0 0 8px 0;font-size:14px">Ajustes & Accesibilidad</h3>
+        <div class="settings">
+          <label class="small"><input id="vibrate" type="checkbox" checked /> Vibración (si el dispositivo lo permite)</label>
+          <label class="small"><input id="soundToggle" type="checkbox" checked /> Sonido activado</label>
+          <div style="margin-left:auto" class="small">Versión demo • solo HTML</div>
+        </div>
+        <footer class="small" style="margin-top:8px">Accesible: roles ARIA, atajos de teclado y lectura de estado.</footer>
+      </div>
+
+      <div class="card" aria-labelledby="notesTitle">
+        <h3 id="notesTitle" style="margin:0 0 8px 0;font-size:14px">Notas técnicas</h3>
+        <p class="small" style="margin:0">
+          1) Este archivo es una simulación. 2) Para integrarlo a hardware se requiere servidor y microcontrolador. 3) Historial persistente en localStorage.
+        </p>
+      </div>
+    </section>
+
+    <!-- Hidden audio elements (links externos, preload) -->
+    <audio id="audioCable" preload="auto">
+      <source src="https://actions.google.com/sounds/v1/alarms/alarm_clock.ogg" type="audio/ogg">
+      Tu navegador no soporta audio.
+    </audio>
+    <audio id="audioConn" preload="auto">
+      <source src="https://actions.google.com/sounds/v1/alarms/beep_short.ogg" type="audio/ogg">
+      Tu navegador no soporta audio.
+    </audio>
+
+    <!-- accessible status text for screen readers -->
+    <div id="ariaStatus" class="visually-hidden" aria-live="assertive" aria-atomic="true"></div>
+
+  </main>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // --- State
+      const state = {
+        armed: false,
+        cableAlert: false,
+        connAlert: false,
+        autoSim: false,
+        vibrate: true,
+        sound: true,
+        vol: 1,
+        history: []
+      };
+
+      // --- Elements
+      const armBtn = document.getElementById('armBtn');
+      const disarmBtn = document.getElementById('disarmBtn');
+      const simCable = document.getElementById('simCable');
+      const simConn = document.getElementById('simConn');
+      const statusText = document.getElementById('statusText');
+      const lastEventText = document.getElementById('lastEventText');
+      const explainText = document.getElementById('explainText');
+      const systemDot = document.getElementById('systemDot');
+      const sirenVis = document.getElementById('sirenVis');
+      const sirenCircle = document.getElementById('sirenCircle');
+      const historyEl = document.getElementById('history');
+      const ariaStatus = document.getElementById('ariaStatus');
+
+      const audioCable = document.getElementById('audioCable');
+      const audioConn = document.getElementById('audioConn');
+      const volRange = document.getElementById('volRange');
+      const autoSimCheck = document.getElementById('autoSim');
+      const vibrateCheck = document.getElementById('vibrate');
+      const soundToggle = document.getElementById('soundToggle');
+      const clearHistoryBtn = document.getElementById('clearHistory');
+
+      // --- Utils
+      const now = () => new Date().toLocaleString();
+      const saveState = () => {
+        try {
+          localStorage.setItem('alarm_demo_state', JSON.stringify({
+            armed: state.armed,
+            history: state.history,
+            autoSim: state.autoSim
+          }));
+        } catch (e) { console.warn('No se pudo guardar estado:', e) }
+      };
+      const loadState = () => {
+        try {
+          const data = JSON.parse(localStorage.getItem('alarm_demo_state'));
+          if (data) {
+            state.armed = !!data.armed;
+            state.history = Array.isArray(data.history) ? data.history : [];
+            state.autoSim = !!data.autoSim;
+          }
+        } catch (e) { /* ignore */ }
+      };
+      const addHistory = (text, level='info') => {
+        const entry = { time: now(), text, level };
+        state.history.unshift(entry);
+        if (state.history.length > 200) state.history.pop();
+        renderHistory();
+        saveState();
+      };
+
+      // --- Render
+      function renderStatus() {
+        if (state.armed) {
+          systemDot.className = 'dot arm';
+          statusText.textContent = `Estado: armado. Listo para detectar anomalías.`;
+          armBtn.textContent = 'Desarmar sistema';
+          armBtn.classList.remove('primary');
+          armBtn.setAttribute('aria-pressed','true');
+        } else {
+          systemDot.className = 'dot off';
+          statusText.textContent = `Estado: desarmado. Sistema inactivo.`;
+          armBtn.textContent = 'Armar Sistema';
+          armBtn.classList.add('primary');
+          armBtn.setAttribute('aria-pressed','false');
+          sirenVis.className = 'siren';
+          state.cableAlert = false; state.connAlert = false;
+        }
+
+        // Visual siren classes
+        sirenVis.classList.toggle('cable', state.cableAlert && !state.connAlert);
+        sirenVis.classList.toggle('conn', state.connAlert && !state.cableAlert);
+        sirenVis.classList.toggle('both', state.cableAlert && state.connAlert);
+
+        // Last event text
+        lastEventText.textContent = state.history.length ? state.history[0].time : '—';
+        // ARIA status for screen readers
+        ariaStatus.textContent = `${statusText.textContent} ${state.cableAlert ? 'Alerta de cables activa.' : ''} ${state.connAlert ? 'Alerta de conexión activa.' : ''}`;
+      }
+
+      function renderHistory() {
+        historyEl.innerHTML = '';
+        if (!state.history.length) {
+          const empty = document.createElement('div');
+          empty.className = 'entry';
+          empty.textContent = 'No hay eventos aún.';
+          historyEl.appendChild(empty);
+          return;
+        }
+        state.history.forEach(h => {
+          const div = document.createElement('div');
+          div.className = 'entry';
+          const left = document.createElement('div');
+          left.innerHTML = `<div><strong>${h.text}</strong></div><div class="meta">${h.time}</div>`;
+          const right = document.createElement('div');
+          right.className = 'meta';
+          right.textContent = h.level.toUpperCase();
+          div.appendChild(left);
+          div.appendChild(right);
+          historyEl.appendChild(div);
+        });
+      }
+
+      // --- Audio helpers with safe play (browsers block autoplay)
+      function playAudioSafely(audioEl) {
+        if (!state.sound) return;
+        audioEl.volume = state.vol;
+        audioEl.loop = true;
+        const p = audioEl.play();
+        if (p && typeof p.then === 'function') {
+          p.catch(err => {
+            // Autoplay blocked: notify user in UI and log
+            addHistory('El navegador bloqueó el audio (permite reproducir en la pestaña).', 'warn');
+            console.warn('Audio blocked:', err);
+          });
+        }
+      }
+      function stopAudio(audioEl) {
+        try {
+          audioEl.pause();
+          audioEl.currentTime = 0;
+        } catch (e) { /* ignore */ }
+      }
+
+      // --- Alert actions
+      function triggerCableAlert(source='manual') {
+        if (!state.armed) {
+          addHistory('Simulación de robo de cables ignorada: sistema desarmado.', 'info');
+          return;
+        }
+        if (state.cableAlert) {
+          addHistory('La alerta de cables ya estaba activa.', 'info');
+          return;
+        }
+        state.cableAlert = true;
+        addHistory(`ALERTA: Robo de cables activado (${source}).`, 'danger');
+        renderStatus();
+        playAudioSafely(audioCable);
+        if (state.vibrate && navigator.vibrate) navigator.vibrate([100,50,200]);
+      }
+
+      function triggerConnAlert(source='manual') {
+        if (!state.armed) {
+          addHistory('Simulación de conexión ilegal ignorada: sistema desarmado.', 'info');
+          return;
+        }
+        if (state.connAlert) {
+          addHistory('La alerta de conexión ya estaba activa.', 'info');
+          return;
+        }
+        state.connAlert = true;
+        addHistory(`ADVERTENCIA: Conexión ilegal detectada (${source}).`, 'warn');
+        renderStatus();
+        playAudioSafely(audioConn);
+        if (state.vibrate && navigator.vibrate) navigator.vibrate([200,100,200]);
+      }
+
+      function stopAllAlerts(by='usuario') {
+        if (!state.cableAlert && !state.connAlert) {
+          addHistory('No había alertas activas para detener.', 'info');
+        } else {
+          addHistory(`Alarma detenida (${by}).`, 'info');
+        }
+        state.cableAlert = false;
+        state.connAlert = false;
+        stopAudio(audioCable);
+        stopAudio(audioConn);
+        renderStatus();
+      }
+
+      // --- Controls binding
+      armBtn.addEventListener('click', () => {
+        state.armed = !state.armed;
+        addHistory(state.armed ? 'Sistema armado por el usuario.' : 'Sistema desarmado por el usuario.', 'info');
+        renderStatus(); saveState();
+      });
+
+      disarmBtn.addEventListener('click', () => {
+        state.armed = false;
+        stopAllAlerts('desarme forzado');
+        addHistory('Desarme forzado ejecutado.', 'info');
+        renderStatus(); saveState();
+      });
+
+      simCable.addEventListener('click', () => {
+        triggerCableAlert('simulación manual');
+        renderStatus(); saveState();
+      });
+
+      simConn.addEventListener('click', () => {
+        triggerConnAlert('simulación manual');
+        renderStatus(); saveState();
+      });
+
+      clearHistoryBtn.addEventListener('click', () => {
+        if (!confirm('¿Limpiar historial local? Esta acción no se puede deshacer.')) return;
+        state.history = [];
+        saveState();
+        renderHistory();
+      });
+
+      volRange.addEventListener('input', (e) => {
+        state.vol = parseFloat(e.target.value);
+        audioCable.volume = state.vol;
+        audioConn.volume = state.vol;
+      });
+
+      autoSimCheck.addEventListener('change', (e) => {
+        state.autoSim = e.target.checked;
+        addHistory(`Simulación automática ${state.autoSim ? 'activada' : 'desactivada'}.`, 'info'); saveState();
+      });
+
+      vibrateCheck.addEventListener('change', (e) => {
+        state.vibrate = e.target.checked;
+      });
+
+      soundToggle.addEventListener('change', (e) => {
+        state.sound = e.target.checked;
+        if (!state.sound) { stopAudio(audioCable); stopAudio(audioConn); }
+      });
+
+      // --- Keyboard shortcuts
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'a' || e.key === 'A') {
+          armBtn.click();
+        } else if (e.key === 'c' || e.key === 'C') {
+          simCable.click();
+        } else if (e.key === 'l' || e.key === 'L') {
+          simConn.click();
+        } else if (e.key === 's' || e.key === 'S') {
+          stopAllAlerts('atajo teclado');
+        }
+      });
+
+      // --- Auto simulation worker
+      let autoTimer = null;
+      function startAutoSim() {
+        if (autoTimer) clearInterval(autoTimer);
+        autoTimer = setInterval(() => {
+          if (!state.autoSim || !state.armed) return;
+          const r = Math.random();
+          if (r < 0.07) triggerCableAlert('simulación automática');
+          else if (r < 0.14) triggerConnAlert('simulación automática');
+          else if (r < 0.16) {
+            // brief double event
+            triggerCableAlert('sim automática (doble)');
+            setTimeout(()=>triggerConnAlert('sim automática (doble)'), 800);
+          }
+        }, 8000 + Math.random()*7000);
+      }
+
+      // --- Safe init (load state, render)
+      function init() {
+        loadState();
+        // apply loaded settings
+        autoSimCheck.checked = !!state.autoSim;
+        state.vol = parseFloat(volRange.value) || 1;
+        renderHistory(); renderStatus();
+        // restore audio volumes
+        audioCable.volume = state.vol;
+        audioConn.volume = state.vol;
+
+        // Warm up audio by trying to load (no autoplay)
+        audioCable.addEventListener('error', e => addHistory('No se pudo cargar el audio de sirena (cable).', 'warn'));
+        audioConn.addEventListener('error', e => addHistory('No se pudo cargar el audio de sirena (conexión).', 'warn'));
+
+        // start autosim if needed
+        startAutoSim();
+
+        // Accessibility: announce initial state
+        ariaStatus.textContent = 'Interfaz lista. Usa el botón "Armar Sistema" para comenzar la simulación.';
+      }
+
+      // Stop alerts when page hidden to save resources
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+          stopAudio(audioCable); stopAudio(audioConn);
+        } else {
+          // restore if alerts are active (optional)
+          if (state.cableAlert) playAudioSafely(audioCable);
+          if (state.connAlert) playAudioSafely(audioConn);
+        }
+      });
+
+      // Expose a safe stop (e.g. for demos)
+      window.demoStopAllAlerts = stopAllAlerts;
+
+      // Initialize UI
+      init();
+
+      // Expose a tiny API for debugging in console (optional)
+      window._alarmDemo = {
+        state, triggerCableAlert, triggerConnAlert, stopAllAlerts, addHistory
+      };
+
+    })();
+  </script>
+</body>
+</html>
